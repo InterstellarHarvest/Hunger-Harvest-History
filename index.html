@@ -2958,6 +2958,7 @@
       sourceStates: {},      // { crew: { mood: 0, locked: false }, sensors: { state: "nominal" }, ... }
       wrongGuesses: 0,
       diagnosed: false,
+      diagnosisOrder: [],        // HHH: display order of the diagnoses (original indexes), shuffled once per attempt
       eliminatedDiagnoses: [],   // HHH: wrong diagnosis picks — struck out (dimmed/red) on the choice screen
       bonusInsights: 0,
       textProgress: {},      // clueTag → charIdx (-1 = fully read)  (kept for non-dialogue cases)
@@ -5125,6 +5126,22 @@
     }
   }
 
+  // Display order for this attempt's choices, as original diagnosis indexes. Shuffled the first
+  // time the screen opens, then saved, so wrong picks and reloads keep the same order.
+  function diagnosisDisplayOrder(count) {
+    const cs = STATE.caseState, saved = cs.diagnosisOrder || [];
+    const valid = saved.length === count && saved.slice().sort((a, b) => a - b).every((v, i) => v === i);
+    if (valid) return saved;
+    const order = Array.from({ length: count }, (_, i) => i);
+    for (let i = count - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    cs.diagnosisOrder = order;
+    saveState();
+    return order;
+  }
+
   // Show the choice screen. `wrongIdx` (optional) = the pick the player just got wrong:
   // its hint + the \u221220 penalty render above the choices, the screen shakes, and that
   // option (plus any earlier wrong picks) is struck out \u2014 you stay on the choices and
@@ -5148,7 +5165,8 @@
               '<div class="score-line score-penalty">\u221220 points</div>';
     }
 
-    caseData.diagnoses.forEach((d, i) => {
+    diagnosisDisplayOrder(caseData.diagnoses.length).forEach(i => {   // i = original index throughout
+      const d = caseData.diagnoses[i];
       if (elim.indexOf(i) >= 0) {
         html += '<div class="diagnosis-option eliminated" data-idx="' + i + '">' + escHtml(d.label) + '</div>';
       } else {
