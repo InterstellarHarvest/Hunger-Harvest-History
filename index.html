@@ -2408,14 +2408,21 @@
   // ── Sprite helpers ──────────────────────────────────────────────
   // Try to load a PNG. Returns true (async) if it exists, false otherwise.
   // Use: tryLoadImg(imgEl, 'scene/scene_taa_briefing.png')
+  // Only the latest request for an element wins (imgEl.wantSrc), so a slow earlier load
+  // can't replace the picture after the player has already travelled on.
   function tryLoadImg(imgEl, src) {
+    imgEl.wantSrc = src;
     return new Promise(resolve => {
       const img = new Image();
       img.onload = () => {
+        if (imgEl.wantSrc !== src) { resolve(false); return; }   // superseded
         imgEl.src = src;
         resolve(true);
       };
-      img.onerror = () => resolve(false);
+      img.onerror = () => {
+        if (imgEl.wantSrc === src) imgEl.wantSrc = null;         // let a later visit retry
+        resolve(false);
+      };
       img.src = src;
     });
   }
@@ -4079,8 +4086,7 @@
       if (loc.locationFx && !loc.livingBg.shimmer) startLocationFx(loc);
     } else {
       stopLivingBg();
-      const cd = GAME_DATA.cases[STATE.currentCase];
-      swapLocationScene((loc && loc.scene) || (cd && cd.sprites && cd.sprites.scene));
+      swapLocationScene(locationScenePath(loc));
       if (loc && loc.locationFx) startLocationFx(loc);   // start this location's ambient FX
     }
     // HHH per-location starfield: switch the star window when a location overrides the level's
@@ -4094,10 +4100,16 @@
     }
   }
 
-  // §4.1a — replace the static scene image (no transition); skip if already showing it.
+  // The picture for a location: its own scene, else the level default.
+  function locationScenePath(loc) {
+    const cd = GAME_DATA.cases[STATE.currentCase];
+    return (loc && loc.scene) || (cd && cd.sprites && cd.sprites.scene);
+  }
+
+  // §4.1a — replace the static scene image (no transition); skip if already showing/loading it.
   function swapLocationScene(scenePath) {
     if (!scenePath) return;
-    if (sceneImg.src && sceneImg.src.indexOf(scenePath) >= 0) return;  // already showing — no flicker
+    if (sceneImg.wantSrc === scenePath) return;  // already showing or on its way — no flicker
     sceneImg.classList.remove('loaded');
     tryLoadImg(sceneImg, scenePath).then(ok => { if (ok) sceneImg.classList.add('loaded'); });
   }
@@ -4126,7 +4138,7 @@
     const glow = document.getElementById('scene-glow');
     const flashEl = document.getElementById('scene-flash');
     if (!spec || !imgB || !glow) return;
-    if (loc.scene) swapLocationScene(loc.scene);                  // Frame A = the location scene
+    swapLocationScene(locationScenePath(loc));                    // Frame A = the location scene (or level default)
     imgB.classList.remove('loaded');
     if (spec.frameB) {
       tryLoadImg(imgB, spec.frameB).then(ok => { if (ok) imgB.classList.add('loaded'); });   // Frame B crossfades over A
@@ -4247,7 +4259,7 @@
     const glow = document.getElementById('scene-glow');
     const pcv = document.getElementById('scene-particles');
     const flashEl = document.getElementById('scene-flash');
-    if (imgB) { imgB.style.opacity = '0'; imgB.classList.remove('loaded'); }
+    if (imgB) { imgB.style.opacity = '0'; imgB.classList.remove('loaded'); imgB.wantSrc = null; }   // null: drop a pending frame B
     if (glow) { glow.style.opacity = '0'; glow.style.display = 'none'; }
     if (pcv) { const c = pcv.getContext('2d'); if (c) c.clearRect(0, 0, pcv.width, pcv.height); pcv.style.display = 'none'; }
     if (flashEl && !threadTransitionActive) flashEl.style.opacity = '0';   // don't kill a thread-forward flash mid-swap
@@ -4751,7 +4763,7 @@
     sceneImg.classList.remove('loaded', 'scene-fade');
     sceneImg.style.opacity = '';
     // A resumed level can open away from its first location, so prefer the location's own scene.
-    const scenePath = (bootLoc && bootLoc.scene) || (caseData.sprites && caseData.sprites.scene);
+    const scenePath = locationScenePath(bootLoc);
     if (scenePath) {
       tryLoadImg(sceneImg, scenePath).then(ok => {
         if (ok) sceneImg.classList.add('loaded');
