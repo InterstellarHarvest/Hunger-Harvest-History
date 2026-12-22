@@ -3128,7 +3128,7 @@
   }
 
   // Load HHH_DATA.levels[idx] into the single-slot cases[] and open its briefing.
-  // resume (resumeGame only): keep the saved progress of an unfinished level.
+  // resume (resumeGame/resumeSolvedLevel only): keep the level's saved progress.
   function enterLevel(idx, deferBriefing, resume) {
     idx = idx || 0;
     const data = activeData();                       // HHH C2: C1 or C2 tree by STATE.campaign
@@ -3138,8 +3138,7 @@
     STATE.currentLevel = idx;
     STATE.currentCase = 0;                           // engine reads cases[0]
     const locs = levelData.locations || [];
-    const keep = !!resume && !(STATE.caseState && STATE.caseState.diagnosed);   // a solved level still restarts fresh
-    if (keep) {
+    if (resume) {
       // Saved progress over the defaults (older saves may lack fields), minus the transient display fields.
       STATE.caseState = Object.assign(defaultCaseState(), STATE.caseState, {
         activeButtonLabel: null, activeButtonLabelOverride: null, isTranslating: false, translationEnglishHtml: ''
@@ -3149,7 +3148,7 @@
       STATE.taaCommsUsed = false;                    // TAA Comms is one-use per level
       STATE.taaCommsHint = '';                       // clear the logged hint for the new level
     }
-    if (!keep || !locs.some(l => l.id === STATE.currentLocation)) {
+    if (!resume || !locs.some(l => l.id === STATE.currentLocation)) {
       STATE.currentLocation = locs[0] ? locs[0].id : null;   // first sub-location
     }
     hhhEverLocked.clear(); hhhHinted.clear(); dismissHhhHint();   // reset per-level unlock hints
@@ -5326,7 +5325,7 @@
     const caseData = GAME_DATA.cases[STATE.currentCase];
     const opt = caseData.solutionChoice.options[selectedSolution];
 
-    // Save the choice for the victory screen
+    // Save the choice for the victory screen (and so a reload can't offer it, or its bonus, again)
     STATE.caseState.solutionIdx = selectedSolution;
 
     // Apply bonus points
@@ -5335,8 +5334,8 @@
       // Update the completed case score
       const cc = STATE.completedCases.find(c => c.caseId === caseData.id);
       if (cc) cc.score += opt.bonusPoints;
-      saveState();
     }
+    saveState();
 
     // HHH C2 L6 finale: the response reads as the record accepting the entry \u2014
     // no score line (the victory screen carries the numbers), magenta header.
@@ -5369,6 +5368,13 @@
     showExplanation(caseData, cc ? cc.score : 0);
   }
 
+  // A level promotes the player only the first time it is completed (never on a replay).
+  function levelWillRankUp() {
+    const lvl = activeData().levels[STATE.currentLevel] || {};
+    return lvl.ranksUp !== false && STATE.completedLevels.indexOf(STATE.currentLevel) < 0 &&
+      STATE.rank < GAME_DATA.ranks.length - 1;
+  }
+
   function showExplanation(caseData, score) {
     // HHH: single-slot cases[] \u2014 the SSS isLast/showVictory/nextCase routing does
     // not apply. Completion always advances through completeLevel() (rank-up if
@@ -5376,8 +5382,7 @@
     // SSS victory/title screens.
     // Button: a promoting level (L2\u2013L6) goes to the rank-up badge first ("Continue \u2192");
     // a non-promoting level (L0, L1) threads straight forward ("Thread Forward \u2192").
-    const _lvl = activeData().levels[STATE.currentLevel] || {};
-    const _willRankUp = _lvl.ranksUp !== false && STATE.rank < GAME_DATA.ranks.length - 1;
+    const _willRankUp = levelWillRankUp();
     renderInfo(
       '<div class="info-header green">\u2713 Case Solved!</div>' +
       '<div class="score-line">+' + score + ' points</div>' +
@@ -5400,20 +5405,18 @@
   // level (or an HHH "coming soon" when content ends). Bypasses the SSS
   // victory/title screens entirely (those are torn out in the title pass).
   function completeLevel() {
-    const lvl = activeData().levels[STATE.currentLevel] || {};
+    const shouldRankUp = levelWillRankUp();                       // read BEFORE the level is marked complete
     if (STATE.completedLevels.indexOf(STATE.currentLevel) < 0) {
       STATE.completedLevels.push(STATE.currentLevel);
     }
     if (!inCampaign2() && STATE.currentLevel === 6) STATE.level7Unlocked = true;   // C1: L6 done \u2192 unlock L7
     if (inCampaign2() && STATE.currentLevel === 5) STATE.c2FinaleUnlocked = true;  // C2: L5 done \u2192 unlock the hidden finale (L6)
     if (inCampaign2() && STATE.currentLevel === 6) STATE.c2Complete = true;        // C2: the finale is finished (title bridge \u2192 closed-case variant)
-    const shouldRankUp = lvl.ranksUp !== false && STATE.rank < GAME_DATA.ranks.length - 1;
-    saveState();
+    const oldRank = STATE.rank;
+    if (shouldRankUp) STATE.rank++;
+    saveState();                                                  // completion + rank land in ONE save
     refreshLevelSelect();                                         // dev dropdown reflects new completion
     if (shouldRankUp) {
-      const oldRank = STATE.rank;
-      STATE.rank++;
-      saveState();
       showRankUp(oldRank);                                        // its Continue \u2192 gotoNextLevel()
     } else {
       gotoNextLevel();
@@ -5595,13 +5598,22 @@
     closeLevelSelect();
     enterLevel(idx);
   }
+  // DEV ONLY: cross-campaign jumps. completedLevels holds bare level indexes, so each
+  // campaign keeps its own list (normal play always starts a campaign from defaultState()).
+  function devSwitchCampaign(camp) {
+    if (STATE.campaign === camp) return;
+    const other = STATE.otherCompletedLevels || [];
+    STATE.otherCompletedLevels = STATE.completedLevels;
+    STATE.completedLevels = other;
+    STATE.campaign = camp;
+  }
   // DEV ONLY (HHH C2): jump into a Campaign 2 level from anywhere (harnesses + the
   // dev thread menu's campaign toggle). Fills identity picks with defaults if unset
   // so mid-campaign levels are testable without walking the intake.
   function devJumpC2Level(idx, companion, discipline) {
     idx = parseInt(idx, 10) || 0;
     if (!window.HHH_C2_DATA || !HHH_C2_DATA.levels[idx]) return;
-    STATE.campaign = 2;
+    devSwitchCampaign(2);
     if (companion || !STATE.companionSpecies) STATE.companionSpecies = companion || 'oolian';
     if (discipline || !STATE.discipline) STATE.discipline = discipline || 'forensics';
     closeLevelSelect();
@@ -6775,11 +6787,32 @@
   function resumeGame() {
     const saved = loadState();
     if (!saved) return;
-    STATE = saved;                 // resume keeps the saved character's identity
+    STATE = Object.assign(defaultState(), saved);   // resume keeps the saved character's identity
     pendingTitleName = null;       // (the typed name is only used for a fresh Start Over)
     setActiveCampaign(0);
     resumePrompt.classList.add('hidden');
-    enterLevel(STATE.currentLevel || 0, false, true);
+    const lvl = STATE.currentLevel || 0;
+    if (!(STATE.caseState && STATE.caseState.diagnosed)) {
+      enterLevel(lvl, false, true);                     // unfinished (or a replay in progress)
+    } else if (STATE.completedLevels.indexOf(lvl) < 0) {
+      resumeSolvedLevel();                              // solved, but not yet threaded forward
+    } else if (activeData().levels[lvl + 1]) {
+      enterLevel(lvl + 1);                              // completed: its rewards are already saved
+    } else {
+      showVictory();                                    // completed the campaign's last level
+    }
+  }
+
+  // Reloaded after the correct answer but before "Continue": reopen the solved level at its
+  // verdict or explanation (SSS resumeSolvedCase). Score is already recorded, so just show it.
+  function resumeSolvedLevel() {
+    enterLevel(STATE.currentLevel || 0, true, true);
+    const caseData = GAME_DATA.cases[STATE.currentCase];
+    loadScene(caseData, STATE.currentCase);
+    setScreen('CORRECT_ANSWER');
+    updateLocationBar();
+    if (caseData.solutionChoice && STATE.caseState.solutionIdx < 0) showSolutionChoice(caseData);
+    else showExplanationScreen();
   }
 
   // Start Over: just dismiss the resume window and return the player to the title so
@@ -7740,7 +7773,7 @@
   // DEV: cross-campaign jump for the thread menu's dev rows + harnesses.
   function devJumpCampaignLevel(camp, idx) {
     if (camp === 2) { devJumpC2Level(idx); return; }
-    STATE.campaign = 1;
+    devSwitchCampaign(1);
     devJumpLevel(idx);
     saveState();   // persist the campaign switch (boot/resume reads it)
   }
