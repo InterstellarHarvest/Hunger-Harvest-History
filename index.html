@@ -5040,6 +5040,7 @@
   function confirmFinalStabilize() {
     saveTextProgress();
     if (STATE.completedLevels.indexOf(7) < 0) STATE.completedLevels.push(7);
+    STATE.caseState.diagnosed = true;   // no diagnosis here, but the level IS resolved: resume goes to the ending
     STATE.campaign1Complete = true;   // game finished — the C2 bridge unlock flag (see HHH_HANDOFF.md)
     STATE.c1Companion = STATE.companionSpecies || STATE.c1Companion || null;   // HHH C2: remember the C1 bond for intake carry-over
     saveState();
@@ -6798,8 +6799,13 @@
       resumeSolvedLevel();                              // solved, but not yet threaded forward
     } else if (activeData().levels[lvl + 1]) {
       enterLevel(lvl + 1);                              // completed: its rewards are already saved
+    } else if (inCampaign2()) {
+      showVictory();                                    // the finale is entered: back to the closing record
     } else {
-      showVictory();                                    // completed the campaign's last level
+      enterLevel(lvl, true, true);                      // C1 L7: back to the ending card, over the grove
+      loadScene(GAME_DATA.cases[STATE.currentCase], STATE.currentCase);
+      showL7Ending();
+      updateLocationBar();
     }
   }
 
