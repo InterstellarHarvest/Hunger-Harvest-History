@@ -3121,7 +3121,8 @@
   }
 
   // Load HHH_DATA.levels[idx] into the single-slot cases[] and open its briefing.
-  function enterLevel(idx, deferBriefing) {
+  // resume (resumeGame only): keep the saved progress of an unfinished level.
+  function enterLevel(idx, deferBriefing, resume) {
     idx = idx || 0;
     const data = activeData();                       // HHH C2: C1 or C2 tree by STATE.campaign
     if (!data.levels || !data.levels[idx]) return;
@@ -3129,10 +3130,21 @@
     const levelData = data.levels[idx];
     STATE.currentLevel = idx;
     STATE.currentCase = 0;                           // engine reads cases[0]
-    STATE.caseState = defaultCaseState();
-    STATE.currentLocation = (levelData.locations && levelData.locations[0]) ? levelData.locations[0].id : null;  // first sub-location
-    STATE.taaCommsUsed = false;                      // TAA Comms is one-use per level
-    STATE.taaCommsHint = '';                         // clear the logged hint for the new level
+    const locs = levelData.locations || [];
+    const keep = !!resume && !(STATE.caseState && STATE.caseState.diagnosed);   // a solved level still restarts fresh
+    if (keep) {
+      // Saved progress over the defaults (older saves may lack fields), minus the transient display fields.
+      STATE.caseState = Object.assign(defaultCaseState(), STATE.caseState, {
+        activeButtonLabel: null, activeButtonLabelOverride: null, isTranslating: false, translationEnglishHtml: ''
+      });
+    } else {
+      STATE.caseState = defaultCaseState();
+      STATE.taaCommsUsed = false;                    // TAA Comms is one-use per level
+      STATE.taaCommsHint = '';                       // clear the logged hint for the new level
+    }
+    if (!keep || !locs.some(l => l.id === STATE.currentLocation)) {
+      STATE.currentLocation = locs[0] ? locs[0].id : null;   // first sub-location
+    }
     hhhEverLocked.clear(); hhhHinted.clear(); dismissHhhHint();   // reset per-level unlock hints
     pendingFirstClueTeach = false;                                // clear any dangling first-clue teach flag
     dossierPulse = false;                                         // HHH C2 L6: reset the dossier "new facet" pulse per level
@@ -4738,7 +4750,8 @@
     // Load PNG scene
     sceneImg.classList.remove('loaded', 'scene-fade');
     sceneImg.style.opacity = '';
-    const scenePath = caseData.sprites && caseData.sprites.scene;
+    // A resumed level can open away from its first location, so prefer the location's own scene.
+    const scenePath = (bootLoc && bootLoc.scene) || (caseData.sprites && caseData.sprites.scene);
     if (scenePath) {
       tryLoadImg(sceneImg, scenePath).then(ok => {
         if (ok) sceneImg.classList.add('loaded');
@@ -6754,7 +6767,7 @@
     pendingTitleName = null;       // (the typed name is only used for a fresh Start Over)
     setActiveCampaign(0);
     resumePrompt.classList.add('hidden');
-    enterLevel(STATE.currentLevel || 0);
+    enterLevel(STATE.currentLevel || 0, false, true);
   }
 
   // Start Over: just dismiss the resume window and return the player to the title so
