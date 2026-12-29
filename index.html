@@ -1179,6 +1179,36 @@
     background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.55) 100%);
   }
 
+  /* Opening poster: the history-textbook cover, shown once per page load over the
+     time vortex. Any key or click dismisses it (see showPoster). */
+  #poster {
+    position: absolute; inset: 0; z-index: 6;   /* under the vignette + scanlines */
+    display: none;
+    flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px;
+    cursor: pointer;
+    transition: opacity 0.6s ease;
+  }
+  #poster.showing { display: flex; }
+  #poster.leaving { opacity: 0; }
+  #poster-cover {
+    width: 432px; height: 576px;
+    border-radius: 5px;
+    box-shadow: 0 0 34px rgba(232,184,74,0.22), 0 10px 26px rgba(0,0,0,0.75);
+  }
+  #poster-prompt {
+    font-family: 'Press Start 2P', cursive;
+    font-size: 11px;
+    letter-spacing: 3px;
+    color: #e8d8a0;
+    text-shadow: 0 0 8px rgba(200,168,90,0.5), 1px 1px 0 #000;
+    animation: poster-pulse 2s infinite ease-in-out;
+  }
+  @keyframes poster-pulse {
+    0%, 100% { opacity: 0.35; }
+    50%      { opacity: 1; }
+  }
+
   /* HHH game icon (42x43 png) — 2x integer scale, the animated hero mark */
   #title-icon {
     width: 84px; height: 86px;
@@ -2095,6 +2125,10 @@
       </div>
     </div>
     <img id="insignia-mark" src="UI/taa_insignia.png" alt="TAA" onerror="this.style.display='none'">
+    <div id="poster">
+      <img id="poster-cover" src="UI/title_poster.jpg" alt="Hunger, Harvest &amp; History">
+      <span id="poster-prompt">Press any key to begin</span>
+    </div>
     <div id="title-vignette"></div>
     <div id="title-scanlines"></div>
   </div>
@@ -7043,7 +7077,43 @@
     if (e.chrono) { e.chrono.style.transition = 'opacity 0.6s ease'; e.chrono.style.opacity = '1'; }
   }
 
-  async function playTitleIntro() {
+  // Opening poster: a history-textbook cover over the time vortex, once per page
+  // load. Any key or click fades it out, then the normal title intro plays.
+  function showPoster() {
+    const poster = $('poster');
+    const cover = $('poster-cover');
+    const e = titleEls();
+    [e.icon, e.insignia, ...e.words, e.universe, e.inputW, beginBtn].forEach(el => {
+      if (el) el.classList.add('intro-hidden');
+    });
+    if (e.chrono) e.chrono.style.opacity = '1';
+    poster.classList.add('showing');
+
+    let done = false;
+    function dismiss(wait) {
+      if (done) return;
+      done = true;
+      window.removeEventListener('keydown', onKey);
+      poster.classList.add('leaving');
+      setTimeout(() => {
+        poster.classList.remove('showing', 'leaving');
+        if (currentScreen === 'TITLE') playTitleIntro(true);
+      }, wait);
+    }
+    function onKey(ev) {
+      if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(ev.key) || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      ev.preventDefault();
+      dismiss(600);
+    }
+    window.addEventListener('keydown', onKey);
+    poster.addEventListener('click', () => dismiss(600));
+    // A missing picture must never block the game.
+    if (cover.complete && !cover.naturalWidth) dismiss(0);
+    else cover.addEventListener('error', () => dismiss(0));
+  }
+
+  // keepVortex: the poster already has the vortex on screen, so don't blink it off.
+  async function playTitleIntro(keepVortex) {
     if (introRunning) return;
     introRunning = true;
     deactivateC2();              // HHH C2: the bridge is closed during the intro (re-fires when it settles)
@@ -7054,7 +7124,7 @@
       if (el) el.classList.add('intro-hidden');
     });
     // vortex starts hidden; it fades in together with the first object (the hero icon)
-    if (e.chrono) { e.chrono.style.transition = 'none'; e.chrono.style.opacity = '0'; void e.chrono.offsetWidth; }
+    if (e.chrono && keepVortex !== true) { e.chrono.style.transition = 'none'; e.chrono.style.opacity = '0'; void e.chrono.offsetWidth; }
     await introDelay(150);
     if (!introRunning) return;
 
@@ -7849,7 +7919,7 @@
   //   Rank-up badge sheet loads on demand in showRankUp(), not preloaded.
   // ════════════════════════════════════════════════════════════════
   setScreen('TITLE');
-  playTitleIntro();
+  showPoster();
 
 })();
 </script>
