@@ -2,6 +2,8 @@
 
 ▶ **[Play it in your browser](https://interstellarharvest.github.io/Hunger-Harvest-History/)**
 
+[![A crew sails a giant pumpkin through rough seas beneath a golden sky. One passenger scans the horizon while another holds wheat aloft.](docs/release/github-social-preview.jpg)](https://interstellarharvest.github.io/Hunger-Harvest-History/)
+
 *Another Space Sprout Sleuth mystery.*
 
 A retro-pixel edutainment game about the moments that made agriculture possible.
